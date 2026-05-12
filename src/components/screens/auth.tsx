@@ -4,8 +4,8 @@ import { useEffect, useRef, useState } from 'react';
 import { Zap, Globe, Lock, Eye } from 'lucide-react';
 import { useB94Store } from '@/components/b94-store';
 import { signInWithGoogle } from '@/lib/api';
-import { renderGoogleSignInButton, signInWithGoogleWeb } from '@/lib/google-web-auth';
-import { restoreAuth } from '@/lib/firebase';
+import { renderGoogleSignInButton, signInWithGoogleWeb, getAuthResultFromRedirect } from '@/lib/google-web-auth';
+import { restoreAuth, signInWithGoogleIdToken } from '@/lib/firebase';
 
 export function AuthScreen() {
   const { setUser, setCurrentView, setAuthenticated, setAuthLoading } = useB94Store();
@@ -20,15 +20,42 @@ export function AuthScreen() {
         const restored = await restoreAuth();
         if (restored) {
           setAuthenticated(true);
-        } else {
-          setAuthLoading(false);
+          return;
         }
-      } catch {
-        setAuthLoading(false);
+      } catch {}
+
+      // Check if this is a redirect back from Firebase Auth Google OAuth
+      const redirectToken = getAuthResultFromRedirect();
+      if (redirectToken) {
+        setLoading(true);
+        try {
+          const result = await signInWithGoogleIdToken(redirectToken);
+          if (result?.user) {
+            // Trigger the auth state listeners by importing signInWithGoogle from api.ts
+            const { signInWithGoogle } = await import('@/lib/api');
+            const user = await signInWithGoogle(redirectToken);
+            if (user) {
+              setUser({
+                id: user.id, email: user.email, username: user.username,
+                displayName: user.displayName, bio: user.bio,
+                profileImage: user.profileImage, coverImage: user.coverImage,
+                role: user.role, badge: user.badge, subscription: user.subscription,
+                isVerified: user.isVerified, createdAt: user.createdAt,
+              });
+              setCurrentView('feed');
+            }
+          }
+        } catch (err: any) {
+          setError(err?.message || 'Google sign-in failed');
+        } finally {
+          setLoading(false);
+        }
       }
+
+      setAuthLoading(false);
     }
     tryRestore();
-  }, [setAuthenticated, setAuthLoading]);
+  }, [setUser, setCurrentView, setAuthenticated, setAuthLoading]);
 
   // Render the Google button after mount (needs DOM)
   useEffect(() => {
