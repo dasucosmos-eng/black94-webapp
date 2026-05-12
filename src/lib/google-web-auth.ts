@@ -54,22 +54,38 @@ function loadGIS(): Promise<void> {
   });
 }
 
+interface CredentialResponse {
+  credential?: string;
+  select_by?: string;
+}
+
+interface PromptMomentNotification {
+  isNotDisplayed(): boolean;
+  isSkippedMoment(): boolean;
+  getNotDisplayedReason(): string;
+}
+
 /**
  * Initialize the Google accounts library with callback.
  * Returns the credential callback resolver.
  */
-function initializeGIS(): Promise<google.accounts.id.CredentialResponse> {
+function initializeGIS(): Promise<CredentialResponse> {
   return new Promise((resolve, reject) => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const w = window as any;
+    const g = w.google?.accounts?.id;
+    if (!g) {
+      reject(new Error('Google Identity Services not loaded'));
+      return;
+    }
 
-    w.googleCallbackResolve = (response: google.accounts.id.CredentialResponse) => {
+    w.googleCallbackResolve = (response: CredentialResponse) => {
       resolve(response);
     };
 
-    google.accounts.id.initialize({
+    g.initialize({
       client_id: WEB_CLIENT_ID,
-      callback: (response: google.accounts.id.CredentialResponse) => {
+      callback: (response: CredentialResponse) => {
         w.googleCallbackResolve(response);
       },
       auto_select: false,
@@ -77,7 +93,7 @@ function initializeGIS(): Promise<google.accounts.id.CredentialResponse> {
     });
 
     // Use the popup/one-tap prompt
-    google.accounts.id.prompt((notification: google.accounts.id.PromptMomentNotification) => {
+    g.prompt((notification: PromptMomentNotification) => {
       if (notification.isNotDisplayed() || notification.isSkippedMoment()) {
         reject(new Error('Sign-in prompt was not displayed'));
       }
@@ -140,9 +156,13 @@ export async function renderGoogleSignInButton(
 ): Promise<void> {
   await loadGIS();
 
-  google.accounts.id.initialize({
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const g = (window as any).google?.accounts?.id;
+  if (!g) throw new Error('Google Identity Services not loaded');
+
+  g.initialize({
     client_id: WEB_CLIENT_ID,
-    callback: (response: google.accounts.id.CredentialResponse) => {
+    callback: (response: CredentialResponse) => {
       if (response.credential) {
         callback(response.credential);
       }
@@ -150,7 +170,7 @@ export async function renderGoogleSignInButton(
     auto_select: false,
   });
 
-  google.accounts.id.renderButton(container, {
+  g.renderButton(container, {
     theme: 'filled_black',
     size: 'large',
     width: '100%',

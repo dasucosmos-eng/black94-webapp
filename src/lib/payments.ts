@@ -1,9 +1,8 @@
 /**
  * payments.ts — Razorpay payment integration for premium subscriptions
  *
- * Provides plan definitions and a payment initiation function that tries
- * the native Razorpay module if available, and returns a clear error
- * message if the module is not installed.
+ * Provides plan definitions and a payment initiation function.
+ * On web, Razorpay checkout is not available — returns an error.
  */
 
 // ── Types ──────────────────────────────────────────────────────────────────
@@ -77,85 +76,18 @@ interface PaymentResult {
 /**
  * Initiates a Razorpay payment for the given plan.
  *
- * - If `react-native-razorpay` is installed, opens the native checkout.
- * - If the module is not available, returns a clear installation message.
+ * On web, this returns an error since native Razorpay checkout is not available.
+ * Integrate Razorpay web SDK (`checkout.razorpay.com`) for web support.
  */
 export async function initiatePayment(
   options: InitiatePaymentOptions,
 ): Promise<PaymentResult> {
-  const { plan, userId, userEmail, userPhone, userName } = options;
-
-  // ── Try to load the native Razorpay module ──
-  let Razorpay: any;
-  try {
-    Razorpay = require('react-native-razorpay').default;
-  } catch {
-    return {
-      success: false,
-      error:
-        'Razorpay module not installed. Run: npm install react-native-razorpay',
-    };
-  }
-
-  return new Promise<PaymentResult>((resolve) => {
-    const razorpayOptions = {
-      description: `${plan.name} subscription`,
-      image: '',
-      currency: plan.currency,
-      key: 'rzp_test_XXXXXXXXXXXXXX', // Replace with your Razorpay test/live key
-      amount: plan.amount,
-      name: 'Black94 Premium',
-      prefill: {
-        contact: userPhone || '',
-        email: userEmail || '',
-        name: userName || '',
-      },
-      theme: { color: '#000000' },
-      notes: {
-        planId: plan.id,
-        userId,
-        duration: plan.duration,
-      },
-    };
-
-    try {
-      Razorpay.open(razorpayOptions)
-        .then((data: any) => {
-          // data.razorpay_payment_id contains the payment identifier
-          if (data?.razorpay_payment_id) {
-            resolve({
-              success: true,
-              paymentId: data.razorpay_payment_id,
-            });
-          } else {
-            resolve({
-              success: false,
-              error: 'Payment completed but no payment ID received.',
-            });
-          }
-        })
-        .catch((err: any) => {
-          // Razorpay codes: NETWORK_ERROR, INVALID_OPTIONS, PAYMENT_CANCELLED, etc.
-          const code = err?.code || err?.description || '';
-          if (code === 'PAYMENT_CANCELLED') {
-            resolve({
-              success: false,
-              error: 'Payment was cancelled.',
-            });
-          } else {
-            resolve({
-              success: false,
-              error: err?.description || err?.message || 'Payment failed. Please try again.',
-            });
-          }
-        });
-    } catch (err: any) {
-      resolve({
-        success: false,
-        error: err?.message || 'Failed to open Razorpay checkout.',
-      });
-    }
-  });
+  // Web does not support react-native-razorpay.
+  // Integrate the Razorpay web SDK for web payment support.
+  return {
+    success: false,
+    error: 'Web payment is not yet configured. Please use the mobile app for premium subscriptions.',
+  };
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────

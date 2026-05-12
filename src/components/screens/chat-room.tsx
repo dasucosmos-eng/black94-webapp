@@ -102,7 +102,7 @@ export function ChatRoomScreen() {
             <Video className="w-5 h-5 text-gray-400" />
           </button>
           <button className="p-2 rounded-full hover:bg-white/[0.06] transition-colors">
-            <Shield className="w-5 h-5 text-gray-400" title="Nuclear Block" />
+            <span title="Nuclear Block"><Shield className="w-5 h-5 text-gray-400" /></span>
           </button>
           <button className="p-2 rounded-full hover:bg-white/[0.06] transition-colors">
             <Info className="w-5 h-5 text-gray-400" />

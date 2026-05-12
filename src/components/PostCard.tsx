@@ -1,26 +1,25 @@
-import React, { useState, useRef, useEffect } from 'react';
+'use client';
+
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import {
-  View,
-  Text,
-  Image,
-  Pressable,
-  StyleSheet,
-  Alert,
-  Share,
-  Animated,
-  ImageResizeMode,
-} from 'react-native';
-import { Feather } from '@expo/vector-icons';
+  MessageCircle,
+  Repeat2,
+  Heart,
+  TrendingUp,
+  Bookmark,
+  Share2,
+  MoreHorizontal,
+} from 'lucide-react';
 import { Post } from '../lib/api';
 import { Avatar, VerifiedBadge } from './Avatar';
 import { timeAgo } from '../utils/timeAgo';
 import { auth } from '../lib/firebase';
 
 /* ═══════════════════════════════════════════════════════════════════════════════
-   X-App PostCard — Pixel-perfect rebuild
+   X-App PostCard — Web rebuild (pure HTML/Tailwind/lucide-react)
    ═══════════════════════════════════════════════════════════════════════════════ */
 
-/* ── Color Tokens — polished & refined ────────────────────────────────────── */
+/* ── Color Tokens ──────────────────────────────────────────────────────────── */
 const C = {
   bg: '#000000',
   text: '#e7e9ea',
@@ -35,85 +34,43 @@ const C = {
   bookmarkGlow: 'rgba(29,155,240,0.15)',
   divider: '#2f3336',
   dividerSoft: 'rgba(47,51,54,0.6)',
-  ripple: 'rgba(255,255,255,0.06)',
   mediaBg: '#16181c',
   mediaBorder: '#333639',
-  actionHover: 'rgba(255,255,255,0.07)',
 };
 
 /* ── Helpers ───────────────────────────────────────────────────────────────── */
-const formatCount = (n: number): string => {
+
+export const formatCount = (n: number): string => {
   if (n >= 1_000_000) return (n / 1_000_000).toFixed(1).replace(/\.0$/, '') + 'M';
   if (n >= 10_000) return Math.floor(n / 1_000) + 'K';
   if (n >= 1_000) return (n / 1_000).toFixed(1).replace(/\.0$/, '') + 'K';
   return n.toString();
 };
 
-/* Clamp image aspect ratio to sane bounds so no card becomes unusably tall or short */
+/* Clamp image aspect ratio to sane bounds */
 const clampRatio = (w: number, h: number): number => {
   if (!w || !h) return 16 / 9;
   const ratio = w / h;
-  // min ~ 0.56 (9:16 portrait), max ~ 2.0 (2:1 wide)
   return Math.max(0.56, Math.min(2.0, ratio));
 };
 
-/* Feather icon wrapper — fill prop IS supported at runtime but missing from types */
-function FIcon(props: { name: string; size: number; color: string; fill?: string | boolean }) {
-  return <Feather {...(props as any)} />;
-}
+/* ── Double-Tap Heart Overlay (CSS animation) ─────────────────────────────── */
 
-/* ── Double-Tap Heart Overlay ──────────────────────────────────────────────── */
 function AnimatedHeart({ visible }: { visible: boolean }) {
-  const scale = useRef(new Animated.Value(0)).current;
-  const opacity = useRef(new Animated.Value(0)).current;
-
-  useEffect(() => {
-    if (visible) {
-      Animated.parallel([
-        Animated.spring(scale, {
-          toValue: 1.4,
-          friction: 3,
-          useNativeDriver: true,
-          speed: 18,
-        }),
-        Animated.timing(opacity, {
-          toValue: 1,
-          duration: 120,
-          useNativeDriver: true,
-        }),
-      ]).start(() => {
-        Animated.parallel([
-          Animated.spring(scale, {
-            toValue: 1.1,
-            friction: 4,
-            useNativeDriver: true,
-          }),
-          Animated.timing(opacity, {
-            toValue: 0,
-            duration: 500,
-            delay: 250,
-            useNativeDriver: true,
-          }),
-        ]).start();
-      });
-    } else {
-      scale.setValue(0);
-      opacity.setValue(0);
-    }
-  }, [visible]);
-
   if (!visible) return null;
 
   return (
-    <View style={S.heartOverlay} pointerEvents="none">
-      <Animated.View style={{ transform: [{ scale }], opacity }}>
-        <FIcon name="heart" size={80} color={C.likeActive} fill={C.likeActive} />
-      </Animated.View>
-    </View>
+    <div className="absolute inset-0 flex items-center justify-center pointer-events-none z-10">
+      <Heart
+        className="text-[#f91880] fill-[#f91880] animate-[heartBeat_0.9s_ease-out_forwards]"
+        style={{ width: 80, height: 80 }}
+      />
+    </div>
   );
 }
 
 /* ── Props ─────────────────────────────────────────────────────────────────── */
+
 interface PostCardProps {
   post: Post;
   onLike: (id: string, liked: boolean) => void;
@@ -125,6 +82,7 @@ interface PostCardProps {
 }
 
 /* ── PostCard ──────────────────────────────────────────────────────────────── */
+
 const PostCard = React.memo(function PostCard({
   post,
   onLike,
@@ -136,9 +94,10 @@ const PostCard = React.memo(function PostCard({
 }: PostCardProps) {
   const currentUser = auth()?.currentUser;
   const [showHeart, setShowHeart] = useState(false);
+  const [showConfirmDelete, setShowConfirmDelete] = useState(false);
   const lastTapRef = useRef(0);
 
-  // Dynamic image aspect ratio — null = not yet measured, falls back to 16/9
+  // Dynamic image aspect ratio
   const [mediaRatio, setMediaRatio] = useState<number | null>(null);
 
   // Optimistic state
@@ -164,20 +123,27 @@ const PostCard = React.memo(function PostCard({
   }, [post.bookmarked]);
 
   /* ── Navigation ─────────────────────────────────────── */
-  const goProfile = () => {
-    if (post.authorId === currentUser?.uid) {
-      navigation.navigate('ProfileSelf');
-    } else {
-      navigation.navigate('UserProfile', { userId: post.authorId });
+  const goProfile = useCallback(() => {
+    if (navigation) {
+      if (post.authorId === currentUser?.uid) {
+        navigation.setCurrentView?.('profile');
+      } else {
+        navigation.setSelectedUserId?.(post.authorId);
+        navigation.setCurrentView?.('user-profile');
+      }
     }
-  };
+  }, [navigation, post.authorId, currentUser]);
 
-  const goComments = () => {
+  const goComments = useCallback(() => {
+    if (navigation) {
+      // Store post info for the comments screen
+      navigation.setSelectedPost?.(post);
+    }
     onComment(post.id, post.caption, post.authorUsername, post.authorDisplayName);
-  };
+  }, [navigation, post, onComment]);
 
   /* ── Double Tap ─────────────────────────────────────── */
-  const handleDoubleTap = () => {
+  const handleDoubleTap = useCallback(() => {
     const now = Date.now();
     if (now - lastTapRef.current < 300) {
       if (!isLiked) {
@@ -189,350 +155,415 @@ const PostCard = React.memo(function PostCard({
       setTimeout(() => setShowHeart(false), 900);
     }
     lastTapRef.current = now;
-  };
+  }, [isLiked, onLike, post.id, post.liked]);
 
   /* ── Image Load — measure natural dimensions ── */
-  const handleMediaLoad = (e: any) => {
-    const src = e.nativeEvent?.source;
-    if (src?.width && src?.height) {
-      setMediaRatio(clampRatio(src.width, src.height));
+  const handleMediaLoad = useCallback((e: React.SyntheticEvent<HTMLImageElement>) => {
+    const img = e.currentTarget;
+    if (img.naturalWidth && img.naturalHeight) {
+      setMediaRatio(clampRatio(img.naturalWidth, img.naturalHeight));
     }
-  };
+  }, []);
 
   /* ── Actions ────────────────────────────────────────── */
-  const handleLike = () => {
+  const handleLike = useCallback(() => {
     const next = !isLiked;
     setIsLiked(next);
     setLikeCount((c) => c + (next ? 1 : -1));
     onLike(post.id, isLiked);
-  };
+  }, [isLiked, onLike, post.id]);
 
-  const handleRepost = () => {
+  const handleRepost = useCallback(() => {
     const next = !isReposted;
     setIsReposted(next);
     setRepostCount((c) => c + (next ? 1 : -1));
     onRepost(post.id, isReposted);
-  };
+  }, [isReposted, onRepost, post.id]);
 
-  const handleBookmark = () => {
+  const handleBookmark = useCallback(() => {
     const next = !isBookmarked;
     setIsBookmarked(next);
     onBookmark(post.id, post.bookmarked);
-  };
+  }, [isBookmarked, onBookmark, post.id, post.bookmarked]);
 
-  const handleShare = async () => {
-    try {
-      await Share.share({ message: 'Check out this post on Black94!' });
-    } catch {}
-  };
+  const handleShare = useCallback(async () => {
+    if (typeof navigator !== 'undefined' && navigator.share) {
+      try {
+        await navigator.share({
+          title: 'Black94 Post',
+          text: post.caption ? `${post.caption.slice(0, 100)}...` : 'Check out this post on Black94!',
+          url: typeof window !== 'undefined' ? window.location.href : undefined,
+        });
+      } catch {
+        // User cancelled or share failed — silent
+      }
+    } else {
+      // Fallback: copy to clipboard
+      try {
+        const text = post.caption ? `${post.caption.slice(0, 100)}... — Black94` : 'Check out this post on Black94!';
+        await navigator.clipboard.writeText(text);
+      } catch {
+        // Clipboard not available — silent
+      }
+    }
+  }, [post.caption]);
 
-  const handleMore = () => {
-    Alert.alert('Post', 'Delete this post?', [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Delete', style: 'destructive', onPress: () => onDelete(post.id) },
-    ]);
-  };
+  const handleMore = useCallback(() => {
+    setShowConfirmDelete(true);
+  }, []);
 
-  const stop = (cb: () => void) => (e: any) => {
-    e?.stopPropagation?.();
-    cb();
-  };
+  const confirmDelete = useCallback(() => {
+    setShowConfirmDelete(false);
+    onDelete(post.id);
+  }, [onDelete, post.id]);
+
+  const cancelDelete = useCallback(() => {
+    setShowConfirmDelete(false);
+  }, []);
 
   /* ── Render ─────────────────────────────────────────── */
   return (
-    <Pressable
-      style={S.container}
-      onPress={goComments}
-      android_ripple={{ color: C.ripple, borderless: false }}
-    >
-      <AnimatedHeart visible={showHeart} />
+    <>
+      <article
+        className="relative px-4 cursor-pointer"
+        style={{
+          backgroundColor: C.bg,
+          borderBottom: `1px solid ${C.dividerSoft}`,
+        }}
+        onClick={goComments}
+      >
+        <AnimatedHeart visible={showHeart} />
 
-      {/* ─ Row: Avatar | Content ─ */}
-      <View style={S.row}>
-        {/* Avatar — top-aligned, no extra margin */}
-        <Pressable onPress={stop(goProfile)} hitSlop={8} style={S.avatarWrap}>
-          <Avatar
-            uri={post.authorProfileImage}
-            name={post.authorDisplayName}
-            size={40}
-          />
-        </Pressable>
-
-        {/* Content Column */}
-        <View style={S.content}>
-          {/* User Info Row — aligns top of text with top of avatar */}
-          <View style={S.userRow}>
-            <Pressable onPress={stop(goProfile)} style={S.namePress} hitSlop={4}>
-              <Text style={S.displayName} numberOfLines={1}>
-                {post.authorDisplayName || post.authorUsername || 'User'}
-              </Text>
-            </Pressable>
-            <VerifiedBadge
-              badge={post.authorBadge}
-              isVerified={post.authorIsVerified}
-              size={16}
+        {/* ─ Row: Avatar | Content ─ */}
+        <div className="flex items-start">
+          {/* Avatar */}
+          <div
+            className="mr-2.5 mt-3"
+            onClick={(e) => {
+              e.stopPropagation();
+              goProfile();
+            }}
+          >
+            <Avatar
+              uri={post.authorProfileImage}
+              name={post.authorDisplayName}
+              size={40}
             />
-            <Text style={S.username} numberOfLines={1}>
-              @{post.authorUsername || 'user'}
-            </Text>
-            <Text style={S.dot}>·</Text>
-            <Text style={S.time}>{timeAgo(post.createdAt)}</Text>
+          </div>
 
-            {/* Spacer + More */}
-            <View style={S.userRowSpacer} />
-            <Pressable onPress={stop(handleMore)} hitSlop={10} style={S.moreBtn}>
-              <Feather name="more-horizontal" size={18} color={C.textSecondary} />
-            </Pressable>
-          </View>
+          {/* Content Column */}
+          <div className="flex-1 min-w-0">
+            {/* User Info Row */}
+            <div className="flex items-center flex-nowrap">
+              <span
+                className="font-bold text-[15px] truncate hover:underline cursor-pointer mr-1"
+                style={{ color: C.text, lineHeight: '20px' }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  goProfile();
+                }}
+              >
+                {post.authorDisplayName || post.authorUsername || 'User'}
+              </span>
+              <VerifiedBadge
+                badge={post.authorBadge}
+                isVerified={post.authorIsVerified}
+                size={16}
+              />
+              <span
+                className="text-[15px] truncate"
+                style={{ color: C.textSecondary, lineHeight: '20px' }}
+              >
+                @{post.authorUsername || 'user'}
+              </span>
+              <span
+                className="mx-1 text-[15px]"
+                style={{ color: C.textSecondary }}
+              >
+                ·
+              </span>
+              <span
+                className="text-[15px] hover:underline shrink-0"
+                style={{ color: C.textSecondary, lineHeight: '20px' }}
+              >
+                {timeAgo(post.createdAt)}
+              </span>
 
-          {/* Caption — 0px gap from userRow, text lineHeight provides natural spacing */}
-          {post.caption ? (
-            <Text style={S.caption} numberOfLines={6}>
-              {post.caption}
-            </Text>
-          ) : null}
+              {/* Spacer + More */}
+              <div className="flex-1 min-w-2" />
+              <button
+                className="w-6 h-5 flex items-center justify-center rounded-full hover:bg-white/[0.07] transition-colors"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleMore();
+                }}
+                aria-label="More options"
+              >
+                <MoreHorizontal size={18} color={C.textSecondary} />
+              </button>
+            </div>
 
-          {/* Media — 0px gap from caption/name, dynamic aspect ratio from actual image */}
-          {post.mediaUrls?.length > 0 && (
-            <Pressable onPress={stop(handleDoubleTap)} style={S.mediaWrap}>
-              <View style={S.mediaBorder}>
-                <Image
-                  source={{ uri: post.mediaUrls[0] }}
-                  style={[
-                    S.media,
-                    mediaRatio ? { aspectRatio: mediaRatio } : undefined,
-                  ]}
-                  resizeMode="cover"
-                  onLoad={handleMediaLoad}
+            {/* Caption */}
+            {post.caption ? (
+              <p
+                className="text-[15px] -mt-0.5 whitespace-pre-wrap break-words"
+                style={{
+                  color: C.text,
+                  lineHeight: '20px',
+                  letterSpacing: '0.1px',
+                  display: '-webkit-box',
+                  WebkitLineClamp: 6,
+                  WebkitBoxOrient: 'vertical',
+                  overflow: 'hidden',
+                }}
+              >
+                {post.caption}
+              </p>
+            ) : null}
+
+            {/* Media */}
+            {post.mediaUrls?.length > 0 && (
+              <div
+                className="-mt-0.5 mb-1"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleDoubleTap();
+                }}
+              >
+                <div
+                  className="overflow-hidden"
+                  style={{
+                    borderRadius: 14,
+                    border: `1px solid ${C.mediaBorder}`,
+                  }}
+                >
+                  <img
+                    src={post.mediaUrls[0]}
+                    alt="Post media"
+                    className="w-full object-cover"
+                    style={{
+                      aspectRatio: mediaRatio ? mediaRatio : 16 / 9,
+                      backgroundColor: C.mediaBg,
+                    }}
+                    onLoad={handleMediaLoad}
+                    draggable={false}
+                  />
+                </div>
+              </div>
+            )}
+
+            {/* ── Action Buttons Strip ── */}
+            <div
+              className="flex items-center justify-between mt-2 pr-1"
+            >
+              {/* Comment */}
+              <button
+                className="flex items-center py-1.5 px-0.5 min-w-[32px] rounded-full hover:bg-white/[0.07] transition-colors group"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  goComments();
+                }}
+                aria-label="Comment"
+              >
+                <MessageCircle
+                  size={17}
+                  color={C.textSecondary}
+                  className="group-hover:text-[#1d9bf0] transition-colors"
                 />
-              </View>
-            </Pressable>
-          )}
+                {post.commentCount > 0 && (
+                  <span className="ml-1.5 text-[13px] font-medium" style={{ color: C.textSecondary, lineHeight: '18px' }}>
+                    {formatCount(post.commentCount)}
+                  </span>
+                )}
+              </button>
 
-          {/* ── Action Buttons Strip ── */}
-          <View style={S.actions}>
-            {/* Comment */}
-            <Pressable style={S.actionBtn} onPress={stop(goComments)}>
-              <Feather name="message-circle" size={17} color={C.textSecondary} />
-              {post.commentCount > 0 && (
-                <Text style={S.actionCount}>{formatCount(post.commentCount)}</Text>
-              )}
-            </Pressable>
+              {/* Repost */}
+              <button
+                className="flex items-center py-1.5 px-0.5 min-w-[32px] rounded-full hover:bg-white/[0.07] transition-colors group"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleRepost();
+                }}
+                aria-label="Repost"
+              >
+                <Repeat2
+                  size={17}
+                  color={isReposted ? C.repostActive : C.textSecondary}
+                  className="group-hover:text-[#00ba7c] transition-colors"
+                  fill={isReposted ? C.repostActive : 'none'}
+                />
+                {repostCount > 0 && (
+                  <span
+                    className="ml-1.5 text-[13px] font-medium"
+                    style={{ color: isReposted ? C.repostActive : C.textSecondary, lineHeight: '18px' }}
+                  >
+                    {formatCount(repostCount)}
+                  </span>
+                )}
+              </button>
 
-            {/* Repost */}
-            <Pressable style={S.actionBtn} onPress={stop(handleRepost)}>
-              <Feather
-                name="repeat"
-                size={17}
-                color={isReposted ? C.repostActive : C.textSecondary}
-              />
-              {repostCount > 0 && (
-                <Text style={[S.actionCount, isReposted && { color: C.repostActive }]}>
-                  {formatCount(repostCount)}
-                </Text>
-              )}
-            </Pressable>
+              {/* Like */}
+              <button
+                className="flex items-center py-1.5 px-0.5 min-w-[32px] rounded-full hover:bg-white/[0.07] transition-colors group"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleLike();
+                }}
+                aria-label="Like"
+              >
+                <Heart
+                  size={17}
+                  color={isLiked ? C.likeActive : C.textSecondary}
+                  className={`group-hover:text-[#f91880] transition-all ${isLiked ? 'scale-110' : ''}`}
+                  fill={isLiked ? C.likeActive : 'none'}
+                />
+                {likeCount > 0 && (
+                  <span
+                    className="ml-1.5 text-[13px] font-medium"
+                    style={{ color: isLiked ? C.likeActive : C.textSecondary, lineHeight: '18px' }}
+                  >
+                    {formatCount(likeCount)}
+                  </span>
+                )}
+              </button>
 
-            {/* Like */}
-            <Pressable style={S.actionBtn} onPress={stop(handleLike)}>
-              <FIcon
-                name="heart"
-                size={17}
-                color={isLiked ? C.likeActive : C.textSecondary}
-                fill={isLiked ? C.likeActive : 'none'}
-              />
-              {likeCount > 0 && (
-                <Text style={[S.actionCount, isLiked && { color: C.likeActive }]}>
-                  {formatCount(likeCount)}
-                </Text>
-              )}
-            </Pressable>
+              {/* Views / Analytics */}
+              <button
+                className="flex items-center py-1.5 px-0.5 min-w-[32px] rounded-full hover:bg-white/[0.07] transition-colors"
+                onClick={(e) => e.stopPropagation()}
+                aria-label="Views"
+              >
+                <TrendingUp size={17} color={C.textSecondary} />
+              </button>
 
-            {/* Views / Analytics */}
-            <Pressable style={S.actionBtn} onPress={stop(() => {})}>
-              <Feather name="trending-up" size={17} color={C.textSecondary} />
-            </Pressable>
+              {/* Bookmark */}
+              <button
+                className="flex items-center py-1.5 px-0.5 min-w-[32px] rounded-full hover:bg-white/[0.07] transition-colors group"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleBookmark();
+                }}
+                aria-label="Bookmark"
+              >
+                <Bookmark
+                  size={17}
+                  color={isBookmarked ? C.bookmarkActive : C.textSecondary}
+                  className="group-hover:text-[#1d9bf0] transition-colors"
+                  fill={isBookmarked ? C.bookmarkActive : 'none'}
+                />
+              </button>
 
-            {/* Bookmark */}
-            <Pressable style={S.actionBtn} onPress={stop(handleBookmark)}>
-              <FIcon
-                name="bookmark"
-                size={17}
-                color={isBookmarked ? C.bookmarkActive : C.textSecondary}
-                fill={isBookmarked ? C.bookmarkActive : 'none'}
-              />
-            </Pressable>
+              {/* Share */}
+              <button
+                className="flex items-center py-1.5 px-0.5 min-w-[32px] rounded-full hover:bg-white/[0.07] transition-colors group"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleShare();
+                }}
+                aria-label="Share"
+              >
+                <Share2
+                  size={17}
+                  color={C.textSecondary}
+                  className="group-hover:text-[#1d9bf0] transition-colors"
+                />
+              </button>
+            </div>
+          </div>
+        </div>
+      </article>
 
-            {/* Share */}
-            <Pressable style={S.actionBtn} onPress={stop(handleShare)}>
-              <Feather name="share-2" size={17} color={C.textSecondary} />
-            </Pressable>
-          </View>
-        </View>
-      </View>
-    </Pressable>
+      {/* ── Delete Confirmation Modal ── */}
+      {showConfirmDelete && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center"
+          style={{ backgroundColor: 'rgba(0,0,0,0.6)' }}
+          onClick={cancelDelete}
+        >
+          <div
+            className="rounded-2xl p-4 max-w-xs w-full mx-4"
+            style={{ backgroundColor: '#16181c', border: `1px solid ${C.divider}` }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="text-lg font-bold text-white mb-2">Delete Post?</h3>
+            <p className="text-sm mb-4" style={{ color: C.textSecondary }}>
+              This can&apos;t be undone and it will be removed from your profile, the timeline of any accounts that follow you, and from search results.
+            </p>
+            <div className="flex flex-col gap-2">
+              <button
+                className="w-full py-2 rounded-full text-sm font-bold text-white transition-colors"
+                style={{ backgroundColor: '#f4212e' }}
+                onClick={confirmDelete}
+                onMouseEnter={(e) => (e.currentTarget.style.opacity = '0.9')}
+                onMouseLeave={(e) => (e.currentTarget.style.opacity = '1')}
+              >
+                Delete
+              </button>
+              <button
+                className="w-full py-2 rounded-full text-sm font-bold transition-colors"
+                style={{ border: `1px solid ${C.divider}`, color: C.text }}
+                onClick={cancelDelete}
+                onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'rgba(255,255,255,0.05)')}
+                onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
   );
 });
 
 export default PostCard;
 
 /* ═══════════════════════════════════════════════════════════════════════════════
-   Styles — X App Pixel-Perfect
-   ═══════════════════════════════════════════════════════════════════════════════ */
-const S = StyleSheet.create({
-  container: {
-    backgroundColor: C.bg,
-    paddingLeft: 16,
-    paddingRight: 16,
-    paddingTop: 0,
-    paddingBottom: 0,
-    /* 1px thread line between cards — slightly softer */
-    borderBottomWidth: 1,
-    borderBottomColor: C.dividerSoft,
-  },
-
-  /* ── Row: Avatar + Content ── */
-  row: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-  },
-  avatarWrap: {
-    marginRight: 10,
-    marginTop: 12,
-  },
-
-  /* ── Content column ── */
-  content: {
-    flex: 1,
-    minWidth: 0,
-  },
-
-  /* ── User info row — height matches lineHeight so no dead space below text ── */
-  userRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flexWrap: 'nowrap',
-    marginTop: 0,
-  },
-  namePress: {
-    marginRight: 4,
-  },
-  displayName: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: C.text,
-    lineHeight: 20,
-    letterSpacing: 0.2,
-  },
-  username: {
-    fontSize: 15,
-    fontWeight: '400',
-    color: C.textSecondary,
-    lineHeight: 20,
-  },
-  dot: {
-    fontSize: 15,
-    color: C.textSecondary,
-    marginHorizontal: 4,
-    lineHeight: 20,
-  },
-  time: {
-    fontSize: 15,
-    fontWeight: '400',
-    color: C.textSecondary,
-    lineHeight: 20,
-  },
-  userRowSpacer: {
-    flex: 1,
-    minWidth: 8,
-  },
-  moreBtn: {
-    width: 24,
-    height: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 9999,
-  },
-
-  /* ── Caption — tight against name, no dead gap ── */
-  caption: {
-    fontSize: 15,
-    fontWeight: '400',
-    color: C.text,
-    lineHeight: 20,
-    marginTop: -2,
-    marginBottom: 0,
-    letterSpacing: 0.1,
-  },
-
-  /* ── Media — dynamic aspect ratio, tight against caption or name ── */
-  mediaWrap: {
-    marginTop: -2,
-    marginBottom: 4,
-  },
-  mediaBorder: {
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: C.mediaBorder,
-    overflow: 'hidden',
-  },
-  media: {
-    width: '100%',
-    aspectRatio: 16 / 9,
-    backgroundColor: C.mediaBg,
-  },
-
-  /* ── Action Buttons — comment icon aligned with content column ── */
-  actions: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginTop: 8,
-    marginLeft: 0,
-    paddingRight: 4,
-  },
-  actionBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 6,
-    paddingHorizontal: 2,
-    minWidth: 32,
-    borderRadius: 9999,
-  },
-  actionCount: {
-    fontSize: 13,
-    fontWeight: '500',
-    color: C.textSecondary,
-    marginLeft: 5,
-    lineHeight: 18,
-  },
-
-  /* ── Double-tap heart overlay ── */
-  heartOverlay: {
-    position: 'absolute' as const,
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    alignItems: 'center',
-    justifyContent: 'center',
-    zIndex: 10,
-  },
-});
-
-/* ═══════════════════════════════════════════════════════════════════════════════
    Backward-compat Exports
    ═══════════════════════════════════════════════════════════════════════════════ */
-export { formatCount };
-export const PostCardStyles = S;
-export function HighlightedCaption({ text, style, numberOfLines }: {
+
+/* PostCardStyles — exported for backward compat, but uses Tailwind in web */
+export const PostCardStyles = {
+  container: {},
+  row: {},
+  avatarWrap: {},
+  content: {},
+  userRow: {},
+  displayName: {},
+  username: {},
+  dot: {},
+  time: {},
+  userRowSpacer: {},
+  moreBtn: {},
+  caption: {},
+  mediaWrap: {},
+  mediaBorder: {},
+  media: {},
+  actions: {},
+  actionBtn: {},
+  actionCount: {},
+  heartOverlay: {},
+};
+
+/* HighlightedCaption — simple text renderer for backward compat */
+export function HighlightedCaption({ text, style, numberOfLines, className }: {
   text: string;
-  style: any;
+  style?: React.CSSProperties;
   numberOfLines?: number;
+  className?: string;
 }) {
   return (
-    <Text style={style} numberOfLines={numberOfLines}>
+    <p
+      className={`whitespace-pre-wrap break-words ${className || ''}`}
+      style={{
+        ...style,
+        display: numberOfLines ? '-webkit-box' : undefined,
+        WebkitLineClamp: numberOfLines || undefined,
+        WebkitBoxOrient: numberOfLines ? 'vertical' : undefined,
+        overflow: numberOfLines ? 'hidden' : undefined,
+      } as React.CSSProperties}
+    >
       {text}
-    </Text>
+    </p>
   );
 }

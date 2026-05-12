@@ -2,13 +2,13 @@
 // Uses pure fetch() for Auth + Firestore. Works in React Native without any shims.
 
 // Web storage helpers (replaces React Native AsyncStorage)
-function _storageSetItem(key: string, value: string): Promise<void> {
+async function _storageSetItem(key: string, value: string): Promise<void> {
   try { localStorage.setItem(key, value); } catch (e) { console.warn('[Storage] setItem failed:', e); }
 }
 function _storageGetItem(key: string): Promise<string | null> {
   try { return Promise.resolve(localStorage.getItem(key)); } catch (e) { console.warn('[Storage] getItem failed:', e); return Promise.resolve(null); }
 }
-function _storageRemoveItem(key: string): Promise<void> {
+async function _storageRemoveItem(key: string): Promise<void> {
   try { localStorage.removeItem(key); } catch (e) { console.warn('[Storage] removeItem failed:', e); }
 }
 
